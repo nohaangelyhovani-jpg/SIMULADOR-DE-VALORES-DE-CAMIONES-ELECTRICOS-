@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simulador · Camiones recolectores eléctricos EMSA</title>
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#eef4f1;--card:#fff;--ink:#14231c;--mut:#5d6f66;--line:#d5e0da;--g:#14855a;--r:#b8423c;--chip:#eaf1ed}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#0f1a15;--card:#17251e;--ink:#e6f0ea;--mut:#93a89d;--line:#2a3d34;--g:#3fc08a;--r:#ee7b73;--chip:#1f3128}}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Roboto,"Segoe UI",system-ui,sans-serif;line-height:1.35}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:10}
+.sum{position:sticky;top:env(safe-area-inset-top,0px);z-index:5;background:var(--bg);display:flex;justify-content:space-between;gap:8px;padding:10px 14px;font-size:14px;color:var(--mut);border-bottom:1px solid var(--line)}
+.sum b{color:var(--ink)}.g{color:var(--g)!important}.r{color:var(--r)!important}
+main{max-width:760px;margin:0 auto;padding:12px 14px 40px}
+h1{font-size:20px;margin:6px 0 2px}.sub{color:var(--mut);font-size:13px;margin:0 0 12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin-bottom:12px}
+.tabs,.hz{display:flex;gap:8px;margin-bottom:12px}
+.tabs button,.hz button{flex:1;padding:12px 4px;border-radius:14px;border:1px solid var(--line);background:var(--chip);color:var(--ink);font-size:15px}
+.tabs button.on,.hz button.on{background:var(--g);color:#fff;border-color:var(--g)}
+.sl{margin-bottom:16px}.sl .t{display:flex;justify-content:space-between;font-size:16px}.sl .t span:last-child{color:var(--g)}
+input[type=range]{width:100%;accent-color:var(--g)}
+.alert{padding:10px 14px;border-left:4px solid var(--g);background:var(--card);border-radius:4px;margin-bottom:12px;font-size:15px}.alert.bad{border-color:var(--r)}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:12px}
+.k{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;min-width:0}
+.k small{color:var(--mut);display:block;font-size:12px}.k .v{font-size:18px;font-weight:600;margin:6px 0 2px;word-break:break-word}
+h2{font-size:17px;margin:0 0 8px;font-weight:600}
+.sc{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px;min-width:430px}
+th,td{border:1px solid var(--line);padding:6px;text-align:right}th{font-weight:500}td:first-child,th:first-child{text-align:center}
+details summary{font-size:17px;cursor:pointer}
+.f{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:12px}
+.f label{font-size:12px;color:var(--mut)}.f input{width:100%;margin-top:3px;padding:10px;border-radius:12px;border:1px solid var(--line);background:var(--chip);color:var(--ink);font-size:15px}
+.note{color:var(--mut);font-size:13px}
+button.reset{width:100%;padding:12px;border-radius:14px;border:1px solid var(--g);background:none;color:var(--g);font-size:15px;margin-bottom:12px}
+</style></head><body>
+<div class="sum"><span>VAN <b id="sV"></b></span><span>TIR <b id="sT"></b></span><span>Payback desc. <b id="sP"></b></span></div>
+<main>
+<h1>Camiones recolectores eléctricos · EMSA</h1>
+<p class="sub">Cercado, Cochabamba · valores en Bs · supuestos del informe técnico-financiero (simulaciones, no datos auditados de EMSA)</p>
+<div class="tabs" id="tabs"><button data-m="pilot" data-n="2" class="on">Piloto 2</button><button data-m="fleet" data-n="75">Renovación 75</button></div>
+<div class="card" id="sliders"></div>
+<div class="card" style="padding:12px"><div style="margin-bottom:8px">Horizonte de evaluación</div><div class="hz" id="hz" style="margin:0"></div></div>
+<div class="alert" id="alert"></div>
+<div class="grid" id="kpis"></div>
+<div class="card"><h2>Flujo neto y acumulado descontado (Bs)</h2><svg id="chart" viewBox="0 0 360 230" width="100%"></svg></div>
+<div class="card"><h2>Proyección de flujos netos</h2><div class="sc"><table id="tbl"></table></div></div>
+<div class="card"><details open><summary>Más supuestos ajustables</summary><div class="f" id="extra"></div></details></div>
+<button class="reset" id="reset">Restablecer caso inicial</button>
+<button class="reset" id="rep" style="border-color:var(--line);color:var(--mut)">Ver caso conservador del informe</button>
+<p class="note" id="foot"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fmt=x=>Math.round(x).toLocaleString('de-DE');
+//CALC_START
+function calc(P,mode,H){
+ const fac=String(P.fac).split(',').map(x=>(+x)/100),fy=t=>t<=fac.length?fac[t-1]:P.facA/100;
+ const price=P.price*P.tc,N=P.n,d=1+P.cok/100,inf=1+P.inf/100,gd=1+P.gd/100,ge=1+P.ge/100,kmY=P.km*P.dias;
+ const capex0=mode=='pilot'?N*price+P.capex0:0;
+ const rows=[{t:0,inv:capex0,sav:0,opex:0,res:0}];let before=0;
+ for(let t=1;t<=H;t++){
+  const e=t-1,f=fy(t);let u=N,bought=0,inv=0;
+  if(mode!='pilot'){bought=Math.max(0,Math.min(P.per,N-P.per*(t-1)));u=before+bought/2;before+=bought;inv=bought*price}
+  const dies=u*kmY*P.ld*P.pd*Math.pow(gd,e)*f,el=u*kmY*P.kwh*P.tar*Math.pow(ge,e)*f,mD=u*P.mDi*f*Math.pow(inf,e);
+  const mE=u*P.mEl*Math.pow(inf,e),ne=u*P.neu*Math.pow(inf,e),se=P.seg/100*price*u*Math.pow(inf,e),ifr=u*P.infra*Math.pow(inf,e),so=u*P.soft*Math.pow(inf,e);
+  const tr=mode=='pilot'?N*(t==1?P.capi:P.capr):bought*P.capi;
+  const bat=(mode=='pilot'&&t==P.batY)?P.batPct/100*N*price:0;
+  const res=t==H?P.res/100*(mode=='pilot'?N*price:before*price):0;
+  rows.push({t,inv:inv+bat,sav:dies+mD,opex:el+mE+ne+se+ifr+so+tr,res});
+ }
+ let acc=0,cs=0,pvB=0,pvC=0,pS=null,pD=null;
+ rows.forEach(r=>{r.f=r.sav+r.res-r.opex-r.inv;const q=Math.pow(d,r.t);r.pv=r.f/q;pvB+=(r.sav+r.res)/q;pvC+=(r.inv+r.opex)/q;
+  const pa=acc,pc=cs;acc+=r.pv;cs+=r.f;r.acc=acc;
+  if(r.t>0&&pS==null&&cs>=0&&pc<0)pS=r.t-1+(-pc)/r.f;
+  if(r.t>0&&pD==null&&acc>=0&&pa<0)pD=r.t-1+(-pa)/r.pv});
+ const npv=x=>rows.reduce((s,r)=>s+r.f/Math.pow(1+x,r.t),0);
+ let tir=null,a=-0.6;
+ for(let b=-0.59;b<=3;b+=0.01){if(npv(a)*npv(b)<=0){let lo=a,hi=b;for(let i=0;i<60;i++){const m=(lo+hi)/2;npv(lo)*npv(m)<=0?hi=m:lo=m}const x=(lo+hi)/2*100;if(tir==null||Math.abs(x)<Math.abs(tir))tir=x}a=b}
+ const crf=(P.cok/100)/(1-Math.pow(d,-H));
+ return{rows,capex0,van:acc,tir,pS,pD,pvB,pvC,cae:pvC*crf,caeD:pvB*crf,rbc:pvC?pvB/pvC:0,
+  energy:kmY*(P.ld*P.pd-P.kwh*P.tar),total:rows.reduce((s,r)=>s+r.inv,0),first:rows[1]?rows[1].inv:0};
+}
+//CALC_END
+const SL=[["n","Camiones eléctricos a adquirir",1,100,1,2,v=>v],["price","Precio camión eléctrico (USD)",50000,120000,1000,68000,v=>"USD "+fmt(v)],["km","Recorrido (km/día)",50,200,5,100,v=>v],["tc","Tipo de cambio (Bs/USD)",6.96,14,0.01,11.68,v=>v.toFixed(2)],["pd","Diésel evitado, precio de referencia (Bs/L)",10,30,0.05,17.95,v=>v.toFixed(2)],["tar","Tarifa eléctrica (Bs/kWh)",0.5,3,0.01,1.18,v=>v.toFixed(2)],["inf","Inflación OPEX (%/año)",0,10,0.5,3,v=>v.toFixed(1)+"%"],["cok","Tasa de descuento COK (%)",5,25,0.01,9.23,v=>v.toFixed(2)+"%"]];
+const EX=[["capex0","Inversión en cargadores/obras y otros, piloto (Bs)",344320],["capi","Capacitación inicial/camión (Bs)",4000],["dias","Días por año",260],["bat","Batería útil (kWh)",128.86],["co2","Emisión del diésel evitado (kg CO₂/L)",2.68],["ld","Diésel (L/km)",0.5],["kwh","Eléctrico (kWh/km)",1.2],["fac","Utilización por año 1–8 (%)","80,90,95,94,93,92,91,90"],["facA","Utilización después del año 8 (%)",90],["gd","Alza diésel (%/año)",3],["ge","Alza electricidad (%/año)",2],["mEl","Mant. eléctrico (Bs/camión/año)",25000],["mDi","Mantenimiento evitado de unidad diésel (Bs/camión/año)",20000],["neu","Neumáticos (Bs/camión/año)",18000],["seg","Seguro (% del precio/año)",1.2],["infra","Infraestructura (Bs/camión/año)",1600],["soft","Software (Bs/camión/año)",3000],["capr","Capacitación recurrente, piloto (Bs/camión/año)",1500],["batPct","Reposición batería, piloto (% precio)",15],["batY","Batería: año de reposición, piloto",10],["per","Compras por año en renovación (camiones)",10],["res","Valor residual final (% de la compra)",30]];
+let P={},mode="pilot",H=8;
+function reset(){P={};SL.forEach(s=>P[s[0]]=s[5]);EX.forEach(e=>P[e[0]]=e[2]);mode="pilot";H=10;build()}
+function rep(){reset();Object.assign(P,{price:88000,kwh:1.85,batPct:30,batY:8,res:0});H=8;build()}
+const cl=ok=>ok?"g":"r";
+function build(){
+ $("sliders").innerHTML=SL.map(s=>`<div class="sl"><div class="t"><span>${s[1]}</span><span id="v_${s[0]}"></span></div><input type="range" id="r_${s[0]}" min="${s[2]}" max="${s[3]}" step="${s[4]}" value="${P[s[0]]}"></div>`).join("");
+ SL.forEach(s=>$("r_"+s[0]).oninput=e=>{P[s[0]]=+e.target.value;upd()});
+ $("extra").innerHTML=EX.map(e=>`<div><label>${e[1]}</label><input ${typeof e[2]=="string"?'type="text"':'type="number" step="any"'} id="x_${e[0]}" value="${P[e[0]]}"></div>`).join("");
+ EX.forEach(e=>$("x_"+e[0]).oninput=ev=>{P[e[0]]=typeof e[2]=="string"?ev.target.value:(+ev.target.value||0);upd()});
+ $("hz").innerHTML=[5,8,10,15].map(h=>`<button data-h="${h}" class="${h==H?"on":""}">${h} años</button>`).join("");
+ document.querySelectorAll("#hz button").forEach(b=>b.onclick=()=>{H=+b.dataset.h;build()});
+ document.querySelectorAll("#tabs button").forEach(b=>b.onclick=()=>{mode=b.dataset.m;P.n=+b.dataset.n;build()});
+ upd();
+}
+function upd(){
+ SL.forEach(s=>{$("v_"+s[0]).textContent=s[6](P[s[0]]);$("r_"+s[0]).value=P[s[0]]});
+ document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on",b.dataset.m==mode));
+ const c=calc(P,mode,H),R=c.rows,vOk=c.van>=0,tOk=c.tir!=null&&c.tir>=P.cok,pOk=c.pD!=null,sOk=c.pS!=null,rOk=c.rbc>1;
+ const y=x=>x==null?"No recupera":x.toFixed(2)+" años";
+ $("sV").textContent="Bs "+fmt(c.van);$("sV").className=cl(vOk);
+ $("sT").textContent=c.tir==null?"—":c.tir.toFixed(1)+"%";$("sT").className=cl(tOk);
+ $("sP").textContent=pOk?c.pD.toFixed(1)+" a":"—";$("sP").className=cl(pOk);
+ $("alert").className="alert"+(vOk?"":" bad");
+ $("alert").textContent=vOk?`VAN positivo: con estos supuestos el proyecto supera la tasa de ${P.cok.toFixed(2)}% a ${H} años.`:`VAN negativo: a ${H} años el proyecto no alcanza la tasa de ${P.cok.toFixed(2)}%. Prueba otro horizonte, residual o precio del diésel.`;
+ const K=(l,v,s,ok)=>`<div class="k"><small>${l}</small><div class="v ${ok==null?"":cl(ok)}">${v}</div><small>${s||"&nbsp;"}</small></div>`;
+ $("kpis").innerHTML=K(mode=="pilot"?"Inversión inicial (Año 0)":"Inversión año 1","Bs "+fmt(mode=="pilot"?c.capex0:c.first),"inversión total "+H+" años: Bs "+fmt(c.total),null)
+ +K("VAN","Bs "+fmt(c.van),"a "+P.cok.toFixed(2)+"%",vOk)
+ +K("TIR",c.tir==null?"Sin TIR válida":c.tir.toFixed(2)+" %","exigido "+P.cok.toFixed(2)+"%",tOk)
+ +K("Payback simple",y(c.pS),"",sOk)+K("Payback descontado",y(c.pD),"",pOk)
+ +K("Ahorro energético / camión","Bs "+fmt(c.energy),"por año al 100% de uso",c.energy>0)
+ +K("VAC (costo actual)","Bs "+fmt(c.pvC),"inversión + electricidad + OPEX",c.pvC<=c.pvB)
+ +K("CAE (costo anual equiv.)","Bs "+fmt(c.cae),"por camión: Bs "+fmt(c.cae/P.n)+" /año",c.cae<=c.caeD)
+ +K("RBC (beneficio/costo)",c.rbc.toFixed(2),rOk?"viable (RBC > 1)":"no viable (RBC < 1)",rOk)
+ +K("Beneficio anual neto equiv.","Bs "+fmt(c.caeD-c.cae),"beneficio − CAE",c.caeD>=c.cae)
+ +K("Energía por camión / día",fmt(P.km*P.kwh)+" kWh",P.km+" km × "+P.kwh+" kWh/km",null)
+ +K("Costo de carga por km","Bs "+(P.kwh*P.tar).toFixed(2),"tarifa Bs "+P.tar.toFixed(2)+"/kWh",null)
+ +K("Cargas completas por día",(P.km*P.kwh/P.bat).toFixed(2),"batería útil "+P.bat+" kWh",null)
+ +K("Consumo anual de la flota",fmt(P.n*P.km*P.dias*P.kwh/1000)+" MWh","al 100% de uso",null)
+ +K("CO₂ evitado por año",fmt(P.n*P.km*P.dias*P.ld*P.co2/1000)+" t","flota al 100% de uso",true);
+ $("tbl").innerHTML="<tr><th>Año</th><th>Inversión</th><th>Ahorro bruto</th><th>OPEX</th><th>Flujo neto</th><th>Acum. desc.</th></tr>"+R.map(r=>`<tr><td>${r.t}</td><td>${r.inv?fmt(r.inv):"–"}</td><td>${r.sav?fmt(r.sav+r.res):(r.res?fmt(r.res):"–")}</td><td>${r.opex?"-"+fmt(r.opex):"–"}</td><td class="${cl(r.f>=0)}">${fmt(r.f)}</td><td class="${cl(r.acc>=0)}">${fmt(r.acc)}</td></tr>`).join("");
+ draw(R);
+ $("foot").textContent=mode=="pilot"
+ ?`Supuestos: ${P.n} camiones comprados al inicio (año 0); ${P.km} km/día × ${P.dias} días; ${P.ld} L/km diésel frente a ${P.kwh} kWh/km; Inversión inicial = USD ${fmt(P.price)} × TC + Bs ${fmt(P.capex0)} de cargadores, obras y otros; reposición de batería ${P.batPct}% en el año ${P.batY}. VAC y CAE incluyen inversión, electricidad y OPEX. Beneficios = combustible y mantenimiento evitados + valor residual. RBC = VA(beneficios)/VA(costos). Caso inicial: precio de catálogo USD 68.000, 1,2 kWh/km, residual 30% y batería 15% en el año 10; el caso conservador del informe usa USD 88.000, 1,85 kWh/km y sin residual.`
+ :`Supuestos: compra de ${P.per} camiones por año hasta ${P.n}; los camiones nuevos operan medio año en el año de compra. Como en el informe, esta alternativa no incluye reposición de baterías por cohorte, inversión general de infraestructura, impuestos adicionales ni valor residual (salvo que lo ingreses), por lo que puede ser optimista.`;
+}
+function draw(R){
+ const W=360,Ht=230,L=48,B=24,T=10,w=W-L-6,h=Ht-B-T;
+ const vals=R.flatMap(r=>[r.pv,r.acc]),mx=Math.max(...vals,0),mn=Math.min(...vals,0),sp=(mx-mn)||1;
+ const Y=v=>T+(mx-v)/sp*h,bw=w/R.length*0.62,X=i=>L+(i+0.5)*w/R.length;let s="";
+ for(let i=0;i<=3;i++){const v=mx-sp*i/3;s+=`<line x1="${L}" x2="${W-6}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-dasharray="3 3"/><text x="${L-4}" y="${Y(v)+4}" text-anchor="end" font-size="10" fill="var(--mut)">${Math.round(v/1000)}k</text>`}
+ s+=`<line x1="${L}" x2="${W-6}" y1="${Y(0)}" y2="${Y(0)}" stroke="var(--ink)"/>`;
+ R.forEach((r,i)=>{const y0=Y(Math.max(r.pv,0)),hh=Math.abs(Y(r.pv)-Y(0));s+=`<rect x="${X(i)-bw/2}" y="${y0}" width="${bw}" height="${Math.max(hh,1)}" rx="3" fill="${r.pv>=0?"var(--g)":"var(--r)"}" opacity=".55"/><text x="${X(i)}" y="${Ht-8}" text-anchor="middle" font-size="10" fill="var(--mut)">${r.t}</text>`});
+ s+=`<polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${R.map((r,i)=>X(i)+","+Y(r.acc)).join(" ")}"/>`;
+ $("chart").innerHTML=s;
+}
+$("reset").onclick=reset;$("rep").onclick=rep;reset();
+</script></body></html>
